@@ -23,6 +23,12 @@ ALTERNATE_COORDS_PATH = DATA_DIR / "wspolrzedne_licznikow.csv"
 MONTHLY_PATH = DATA_DIR / "wszystkie_dane_miesieczne.csv"
 SENSORS = ["Kotlarska", "Grzegórzecka"]
 TIE_TOLERANCE_M = 0.75
+CONFIRMED_SENSOR_EDGES = {
+    ("kotlarska", "595413007", "595413013", "0"),
+    ("kotlarska", "595413013", "595413007", "0"),
+    ("grzegorzecka", "3797258848", "595413024", "0"),
+    ("grzegorzecka", "595413024", "3797258848", "0"),
+}
 
 
 def load_edge_geometries(graph: nx.MultiDiGraph, transformer: Transformer):
@@ -92,7 +98,10 @@ def match_sensor_edges(graph, edge_geometries, coordinates, transformer):
                 "name": str(attributes.get("name", "")),
                 "length_m": float(attributes.get("length", 0)),
                 "in_largest_scc": u in largest_component and v in largest_component,
-                "confirmed": False,
+                "confirmed": (
+                    sensor.coord_source == METADATA_PATH.name
+                    and (sensor.id, u, v, key) in CONFIRMED_SENSOR_EDGES
+                ),
             })
 
     return pd.DataFrame(rows)
@@ -187,7 +196,7 @@ def main():
         .to_string()
     )
     print(f"\nWyniki zapisano w: {RESULTS_DIR}")
-    print("Mapowania krawędzi są kandydatami i wymagają potwierdzenia na mapie.")
+    print(f"Potwierdzone przypisania krawędzi: {candidates['confirmed'].sum()}/{len(candidates)}")
 
 
 if __name__ == "__main__":

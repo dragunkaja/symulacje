@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import heapq
 import random
+from ast import literal_eval
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,6 +32,7 @@ SEED = 42
 N_CYCLISTS = 717  # PRZYKŁADOWA wartość, nie pochodzi z pomiarów
 SIMULATION_SECONDS = 3600
 BIKE_PREFERENCE_FACTOR = 0.7
+OSM_BIKE_PREFERENCE_FACTOR = 0.7
 
 @dataclass(frozen=True)
 class Trip:
@@ -104,6 +106,15 @@ def edge_cost(attributes: dict, strategy: str) -> float:
     if strategy == "shortest":
         return length
 
+    if strategy == "bike_preferred_osm":
+        highway = attributes.get("highway", "")
+        if isinstance(highway, str) and highway.startswith("["):
+            highway = literal_eval(highway)
+        tags = [highway] if isinstance(highway, str) else highway
+        if "cycleway" in tags:
+            return OSM_BIKE_PREFERENCE_FACTOR * length
+        return length
+
     if strategy == "bike_preferred":
         ztp_bike = (
             str(attributes.get("ztp_bike_infrastructure", "no")).lower()
@@ -120,7 +131,7 @@ def edge_cost(attributes: dict, strategy: str) -> float:
 
 def find_route(graph: nx.MultiDiGraph, origin: str,
                destination: str, strategy: str) -> list[str]:
-    if strategy not in {"shortest", "bike_preferred"}:
+    if strategy not in {"shortest", "bike_preferred", "bike_preferred_osm"}:
         raise ValueError("Nieznana strategia")
 
     # MultiDiGraph może mieć kilka równoległych krawędzi u -> v.
