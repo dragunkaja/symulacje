@@ -1,7 +1,7 @@
+import argparse
 from pathlib import Path
 import networkx as nx
 import pandas as pd
-import osmnx as ox
 
 from .config import (
     PROCESSED_DIR,
@@ -9,8 +9,41 @@ from .config import (
 )
 from .common import load_graph, tag_values
 
-def validate_graph():
+def sensor_reachability(graph, candidates):
+    """Check directed paths from the exit of one candidate to the entry of another."""
+    edge_by_id = {
+        (str(u), str(v), str(key)): (u, v)
+        for u, v, key in graph.edges(keys=True)
+    }
+    groups = {sensor: [] for sensor in candidates["sensor_id"].unique()}
+    for row in candidates.itertuples(index=False):
+        edge = edge_by_id.get((str(row.u), str(row.v), str(row.key)))
+        if edge is None:
+            raise ValueError(f"{row.sensor_id}: unknown edge {(row.u, row.v, row.key)}")
+        groups[row.sensor_id].append(edge)
+
+    reachable_from = {
+        node: nx.descendants(graph, node) | {node}
+        for node in {v for edges in groups.values() for _, v in edges}
+    }
+    return pd.DataFrame([
+        {
+            "source_sensor": source,
+            **{
+                target: source == target or any(
+                    u in reachable_from[v]
+                    for _, v in source_edges for u, _ in target_edges
+                )
+                for target, target_edges in groups.items()
+            },
+        }
+        for source, source_edges in groups.items()
+    ])
+
+
+def validate_graph(output_dir=PROCESSED_DIR):
     G = load_graph()
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     lines = []
     lines.append("GRAPH VALIDATION REPORT")
@@ -82,45 +115,9 @@ def validate_graph():
         # Provisional directed reachability between sensor candidate edges.
         # For a source edge u->v, a route can continue from v.
         # For a destination edge u->v, a route can arrive at u.
-        matrix_rows = []
-        grouped = {
-            sid: group
-            for sid, group in candidates.groupby("sensor_id")
-        }
-        sensor_ids = list(grouped.keys())
-
-        for source_id in sensor_ids:
-            row = {"source_sensor": source_id}
-            source_group = grouped[source_id]
-            for target_id in sensor_ids:
-                if source_id == target_id:
-                    row[target_id] = True
-                    continue
-
-                target_group = grouped[target_id]
-                reachable = False
-
-                for _, source_edge in source_group.iterrows():
-                    for _, target_edge in target_group.iterrows():
-                        try:
-                            if nx.has_path(
-                                G,
-                                str(source_edge["v"]),
-                                str(target_edge["u"]),
-                            ):
-                                reachable = True
-                                break
-                        except (nx.NodeNotFound, nx.NetworkXError):
-                            continue
-                    if reachable:
-                        break
-
-                row[target_id] = reachable
-
-            matrix_rows.append(row)
-
-        pd.DataFrame(matrix_rows).to_csv(
-            PROCESSED_DIR / "sensor_reachability.csv",
+        matrix = sensor_reachability(G, candidates)
+        matrix.to_csv(
+            output_dir / "sensor_reachability.csv",
             index=False,
             encoding="utf-8-sig",
         )
@@ -136,7 +133,7 @@ def validate_graph():
         lines.append("Sensor candidates not found. Run match_sensors.py first.")
 
     report = "\n".join(lines)
-    report_path = PROCESSED_DIR / "validation_report.txt"
+    report_path = output_dir / "validation_report.txt"
     report_path.write_text(report, encoding="utf-8")
 
     print(report)
@@ -145,4 +142,6 @@ def validate_graph():
     return report
 
 if __name__ == "__main__":
-    validate_graph()
+    parser = argparse.ArgumentParser(description="Validate the prepared bike network.")
+    parser.add_argument("--output-dir", type=Path, default=PROCESSED_DIR)
+    validate_graph(parser.parse_args().output_dir)

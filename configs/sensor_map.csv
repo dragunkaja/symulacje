@@ -1,0 +1,9 @@
+sensor_id,u,v,key,fraction,direction,source,status,notes
+kotlarska,595413007,595413013,0,0.366063310,forward,metadane_licznikow.csv,provisional,"Podstawowy. Rzut geometryczny na ścieżkę z pokryciem ZTP. Kierunek pomiaru niepotwierdzony."
+kotlarska,595413013,595413007,0,0.633936690,reverse,metadane_licznikow.csv,provisional,"Podstawowy. Przeciwna krawędź tego samego przekroju. Agregacja obu kierunków jest założeniem."
+grzegorzecka,3797258848,595413024,0,0.586771680,forward,metadane_licznikow.csv,provisional,"Podstawowy. Rzut geometryczny na drogę rowerową OSM i ZTP. Kierunek pomiaru niepotwierdzony."
+grzegorzecka,595413024,3797258848,0,0.413228320,reverse,metadane_licznikow.csv,provisional,"Podstawowy. Przeciwna krawędź tego samego przekroju. Agregacja obu kierunków jest założeniem."
+kotlarska,1751465868,5405199812,0,0.376741129,forward,wspolrzedne_licznikow.csv,provisional,"Alternatywa. Inny odcinek z pokryciem ZTP, możliwy przekrój bez potwierdzenia."
+kotlarska,5405199812,1751465868,0,0.623258871,reverse,wspolrzedne_licznikow.csv,provisional,"Alternatywa. Przeciwna krawędź tego samego przekroju."
+grzegorzecka,1664571132,3723589970,0,0.544566140,forward,wspolrzedne_licznikow.csv,provisional,"Alternatywa. Najbliższa krawędź ulicy Rzeźniczej, bez pokrycia ZTP. Niska pewność."
+grzegorzecka,3723589970,1664571132,0,0.455433860,reverse,wspolrzedne_licznikow.csv,provisional,"Alternatywa. Przeciwna krawędź tego samego przekroju."
