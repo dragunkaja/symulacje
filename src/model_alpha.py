@@ -1,10 +1,9 @@
 """Prototyp alfa: mikrosymulacja rowerzystów na grafie OSM.
 
+Historyczny demonstrator i funkcje wspólne z alfą DES.
 Uruchom z katalogu głównego repozytorium:
-    python src/model_alpha.py
-
-Wymaga: networkx, plik data/raw/osm_kotlarska.graphml z notebooka.
-To demonstrator, nie model skalibrowany do prawdziwych liczników.
+    python src/model_alpha.py                      # demonstrator historyczny
+    python src/run_alpha.py --preference 0.90      # alfa DES
 """
 
 from __future__ import annotations
@@ -42,12 +41,18 @@ class Trip:
     speed_kmh: float
 
 
-def load_network(path: Path) -> nx.MultiDiGraph:
+def load_network(path: Path, *, bicycle_only: bool = False) -> nx.MultiDiGraph:
     graph = nx.read_graphml(path)
     if not graph.is_directed():
         raise ValueError("Oczekiwany jest graf skierowany OSMnx.")
     if not graph.is_multigraph():
         graph = nx.MultiDiGraph(graph)
+
+    if bicycle_only:
+        graph.remove_edges_from([
+            (u, v, key) for u, v, key, attrs in graph.edges(keys=True, data=True)
+            if not bicycle_allowed(attrs)
+        ])
 
     # Pozostawiamy tylko największą silnie spójną składową,
     # aby każda wybrana para węzłów miała możliwą trasę.
@@ -100,11 +105,52 @@ def edge_length(attributes: dict) -> float:
     return float(attributes["length"])
 
 
-def edge_cost(attributes: dict, strategy: str) -> float:
+def tag_values(value):
+    """Normalize scalar OSM tags and lists serialized in GraphML."""
+    if isinstance(value, str) and value.strip().startswith("["):
+        try:
+            value = literal_eval(value)
+        except (ValueError, SyntaxError):
+            pass
+    if isinstance(value, (tuple, list, set)):
+        return {str(item).strip().lower() for item in value}
+    return {str(value).strip().lower()} if value is not None else set()
+
+
+def bicycle_allowed(attributes: dict) -> bool:
+    bicycle = tag_values(attributes.get("bicycle"))
+    if bicycle & {"no", "private", "dismount"}:
+        return False
+    if bicycle & {"yes", "designated", "permissive", "official"}:
+        return True
+    access = tag_values(attributes.get("access"))
+    highway = tag_values(attributes.get("highway"))
+    return not (access & {"no", "private", "permit", "customers"}
+                or highway & {"motorway", "motorway_link", "steps"})
+
+
+def has_bicycle_infrastructure(attributes: dict) -> bool:
+    if not bicycle_allowed(attributes):
+        return False
+    cycleway_tags = ("cycleway", "cycleway:left", "cycleway:right", "cycleway:both")
+    return (
+        "yes" in tag_values(attributes.get("ztp_bike_infrastructure"))
+        or "cycleway" in tag_values(attributes.get("highway"))
+        or any(tag_values(attributes.get(tag)) & {"lane", "track", "opposite_lane", "opposite_track"}
+               for tag in cycleway_tags)
+        or ("path" in tag_values(attributes.get("highway"))
+            and "designated" in tag_values(attributes.get("bicycle")))
+    )
+
+
+def edge_cost(attributes: dict, strategy: str, *, preference: float = 1.0) -> float:
     length = edge_length(attributes)
 
     if strategy == "shortest":
         return length
+
+    if strategy == "infrastructure_preferred":
+        return length * preference if has_bicycle_infrastructure(attributes) else length
 
     if strategy == "bike_preferred_osm":
         highway = attributes.get("highway", "")
@@ -130,20 +176,23 @@ def edge_cost(attributes: dict, strategy: str) -> float:
 
 
 def find_route(graph: nx.MultiDiGraph, origin: str,
-               destination: str, strategy: str) -> list[str]:
-    if strategy not in {"shortest", "bike_preferred", "bike_preferred_osm"}:
+               destination: str, strategy: str, *, preference: float = 1.0) -> list[str]:
+    if strategy not in {"shortest", "bike_preferred", "bike_preferred_osm", "infrastructure_preferred"}:
         raise ValueError("Nieznana strategia")
+
+    if not 0 < preference <= 1:
+        raise ValueError("Preference must be in (0, 1].")
 
     # MultiDiGraph może mieć kilka równoległych krawędzi u -> v.
     def weight(u: str, v: str, alternatives: dict) -> float:
-        return min(edge_cost(attrs, strategy) for attrs in alternatives.values())
+        return min(edge_cost(attrs, strategy, preference=preference) for attrs in alternatives.values())
 
     return nx.shortest_path(graph, origin, destination, weight=weight)
 
 
 def chosen_edge(graph: nx.MultiDiGraph, u: str, v: str,
-                strategy: str) -> tuple[str, dict]:
-    return min(graph[u][v].items(), key=lambda item: edge_cost(item[1], strategy))
+                strategy: str, *, preference: float = 1.0) -> tuple[str, dict]:
+    return min(graph[u][v].items(), key=lambda item: edge_cost(item[1], strategy, preference=preference))
 
 
 def draw_trips(
