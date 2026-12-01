@@ -20,7 +20,7 @@ class ModelAlphaTests(unittest.TestCase):
         self.assertEqual(find_route(self.g, "A", "C", "shortest"), ["A", "B", "C"])
 
     def test_bike_preference(self):
-        self.assertEqual(find_route(self.g, "A", "C", "bike_preferred"), ["A", "C"])
+        self.assertEqual(find_route(self.g, "A", "C", "bike_preferred_osm"), ["A", "C"])
 
     def test_count_passage(self):
         trips = [Trip("A", "C", 0, 18)]
@@ -30,7 +30,13 @@ class ModelAlphaTests(unittest.TestCase):
         self.assertAlmostEqual(times[0], 40.0)
 
     def test_cost(self):
-        self.assertEqual(edge_cost({"length": 100, "highway": "cycleway"}, "bike_preferred"), 70)
+        self.assertEqual(
+            edge_cost({"length": 100, "highway": "['path', 'cycleway']"}, "bike_preferred_osm"),
+            70,
+        )
+        ztp_edge = {"length": 100, "highway": "path", "ztp_bike_infrastructure": "yes"}
+        self.assertEqual(edge_cost(ztp_edge, "bike_preferred_osm"), 100)
+        self.assertEqual(edge_cost(ztp_edge, "bike_preferred"), 70)
 
 
 if __name__ == "__main__":
