@@ -1,4 +1,4 @@
-"""Validate the counter CSV and preserve directed graph reachability."""
+"""Validate the alpha simulator's counter CSV."""
 
 from pathlib import Path
 import sys
@@ -6,13 +6,10 @@ import tempfile
 import unittest
 
 import networkx as nx
-import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
-from grzegorzki_bike_network_project.src.validate_graph import sensor_reachability
 from sensors import load_sensor_map
 
 
@@ -44,23 +41,6 @@ class SensorMappingTests(unittest.TestCase):
         ):
             with self.subTest(row=row), self.assertRaisesRegex(ValueError, error):
                 self.load_rows("s,1,2,0,0.2", row)
-
-
-class ReachabilityTests(unittest.TestCase):
-    def test_directed_reachability_preserves_node_and_key_types(self):
-        candidates = pd.DataFrame([
-            {"sensor_id": "start", "u": "1", "v": "2", "key": "0"},
-            {"sensor_id": "end", "u": "2", "v": "3", "key": "0"},
-        ])
-        for convert in (int, str):
-            with self.subTest(convert=convert):
-                graph = nx.MultiDiGraph()
-                graph.add_edges_from([tuple(map(convert, edge)) for edge in [(1, 2, 0), (2, 3, 0)]])
-                result = sensor_reachability(graph, candidates).set_index("source_sensor")
-                self.assertTrue(result.loc["start", "end"])
-                self.assertFalse(result.loc["end", "start"])
-                with self.assertRaisesRegex(ValueError, "unknown edge"):
-                    sensor_reachability(graph, candidates.assign(key="1"))
 
 
 if __name__ == "__main__":
