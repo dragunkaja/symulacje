@@ -10,6 +10,7 @@ from statistics import mean
 from model_alpha import GRAPH_PATH, SIMULATION_SECONDS, draw_trips, load_network
 from sensors import load_sensor_map
 from simulator import simulate
+from verify_alpha import verify
 
 SENSOR_MAP = Path("configs/sensor_map.csv")
 SENSOR_SOURCE = "metadane_licznikow.csv"
@@ -36,6 +37,7 @@ def main():
                         help="Scenario multiplier for infrastructure edges, in (0, 1].")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--output-dir", type=Path, default=Path("results/alpha_des"))
+    parser.add_argument("--plot", action="store_true", help="Save a comparison plot.")
     args = parser.parse_args()
     if args.trips_per_hour <= 0 or args.warm_up_minutes < 0:
         parser.error("Use a positive trip count and a nonnegative warm-up.")
@@ -63,8 +65,15 @@ def main():
         "strategies": {},
     }
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    for strategy, preference in (("shortest", 1.0), ("infrastructure_preferred", args.preference)):
-        result = simulate(graph, trips, sensors, strategy, preference=preference)
+    window = (0, SIMULATION_SECONDS)
+    scenarios = []
+    for strategy, preference, label in (
+        ("shortest", 1.0, "Najkrótsza trasa"),
+        ("infrastructure_preferred", args.preference, "Preferencja infrastruktury"),
+    ):
+        result = simulate(graph, trips, sensors, strategy, window=window, preference=preference)
+        verification = verify(graph, trips, sensors, result, strategy, preference, window)
+        scenarios.append((label, result))
         travel_times = result.travel_times
         measured = [rider for rider in result.cyclists if 0 <= rider.trip.start_second < SIMULATION_SECONDS]
         report["strategies"][strategy] = {
@@ -72,12 +81,22 @@ def main():
             "cyclists": len(result.cyclists),
             "started_in_window": result.started_in_window,
             "completed": len(travel_times),
+            "verification": verification,
             "sensor_crossings_in_window": dict(result.sensor_counts),
             "mean_travel_minutes": round(mean(travel_times) / 60, 3),
             "mean_travel_minutes_for_window_departures": round(mean(
                 rider.arrival_time - rider.trip.start_second for rider in measured
             ) / 60, 3),
         }
+
+    shortest, preferred = (result for _, result in scenarios)
+    report["agents_with_changed_route"] = sum(
+        first.route != second.route for first, second in zip(shortest.cyclists, preferred.cyclists)
+    )
+    if args.plot:
+        from plot_alpha import plot_results
+
+        plot_results(graph, scenarios, window, args.output_dir / "comparison.png")
 
     output = json.dumps(report, ensure_ascii=False, indent=2)
     (args.output_dir / "summary.json").write_text(output + "\n", encoding="utf-8")

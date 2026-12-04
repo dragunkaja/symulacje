@@ -4,6 +4,20 @@
 
 > **Status dokumentu:** specyfikacja koncepcyjna i plan badawczy. Projekt nie jest jeszcze zwalidowanym modelem predykcyjnym. Parametry, których nie da się bezpośrednio wyznaczyć z dostępnych danych, będą jawnie oznaczane jako założenia lub scenariusze.
 
+## Uruchomienie alfy DES
+
+W katalogu głównym repozytorium uruchom poniższe polecenia w Pythonie 3.10 lub nowszym.
+
+```bash
+python -m pip install -r requirements.txt
+python src/run_alpha.py --preference 0.90 --plot --output-dir results/alpha_verification
+python -m unittest discover -s tests
+```
+
+Obie strategie korzystają z tych samych 1500 podróży. 300 agentów startuje podczas rozgrzewki od 07:45, a 1200 między 08:00 i 09:00. Współczynnik 0,90 obniża koszt wyboru odcinków z infrastrukturą rowerową o 10%. Czas przejazdu wynika z długości odcinka i prędkości agenta.
+
+[Wizualizacja](results/alpha_verification/comparison.png) pokazuje natężenie na sieci, liczbę agentów w trasie od rozgrzewki do ostatniego dotarcia i przejazdy przez liczniki podczas godziny pomiaru. [Raport](results/alpha_verification/summary.json) zawiera wyniki kontroli ciągłości i dopuszczalności tras, minimalnego kosztu, czasu przejazdu oraz zliczeń. Popyt jest syntetyczny, a przypisanie liczników do sieci wstępne.
+
 ## 1. Streszczenie projektu
 
 Celem projektu jest opracowanie i ocena modelu symulacyjnego ruchu rowerowego w wybranym obszarze Krakowa. Model będzie reprezentował sieć infrastruktury rowerowej jako graf przestrzenny, a podróże jako przepływy agentów poruszających się pomiędzy punktami początkowymi i docelowymi. Zachowanie agentów będzie zależne od parametrów sieci, takich jak długość odcinka, typ infrastruktury, dopuszczalność ruchu rowerowego, nachylenie i przyjęty koszt przejazdu.

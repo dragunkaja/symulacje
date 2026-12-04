@@ -1,7 +1,7 @@
 """Simulate individual rides with one time-ordered event queue."""
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum
 import heapq
 from itertools import count
@@ -25,6 +25,8 @@ class Cyclist:
     current_edge: tuple | None = None
     state: str = "waiting"
     arrival_time: float | None = None
+    edge_entries: list[tuple] = field(default_factory=list)
+    edge_exits: list[tuple] = field(default_factory=list)
 
 
 @dataclass
@@ -79,6 +81,7 @@ def simulate(graph, trips, sensors, strategy, *, window=(0, 3600), preference=1.
         elif event == Event.EDGE_ENTRY:
             edge, length = rider.route[segment]
             rider.current_edge = edge
+            rider.edge_entries.append((edge, time))
             duration = length / (rider.trip.speed_kmh / 3.6)
             # Retain the edge-midpoint convention for edge totals only.
             if start <= time + duration / 2 < end:
@@ -91,6 +94,7 @@ def simulate(graph, trips, sensors, strategy, *, window=(0, 3600), preference=1.
             if start <= time < end:
                 sensor_counts[sensor_id] += 1
         elif event == Event.EDGE_EXIT:
+            rider.edge_exits.append((rider.current_edge, time))
             rider.current_edge = None
             if segment + 1 < len(rider.route):
                 schedule(time, Event.EDGE_ENTRY, rider_id, segment + 1)

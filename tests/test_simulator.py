@@ -13,6 +13,7 @@ from model_alpha import Trip, bicycle_allowed, has_bicycle_infrastructure, load_
 from run_alpha import GRAPH_PATH, SENSOR_MAP, draw_hourly_demand
 from sensors import SensorEdge, load_sensor_map
 from simulator import simulate
+from verify_alpha import verify
 
 
 def counter(u, v, fraction, key="0"):
@@ -20,6 +21,17 @@ def counter(u, v, fraction, key="0"):
 
 
 class AlphaSimulatorTests(unittest.TestCase):
+    def test_verification_rejects_an_incorrect_exit_time(self):
+        graph = nx.MultiDiGraph()
+        graph.add_edge("A", "B", length=100)
+        trips = [Trip("A", "B", 0, 18)]
+        result = simulate(graph, trips, [], "shortest")
+        verify(graph, trips, [], result, "shortest", 1.0, (0, 3600))
+        edge, _ = result.cyclists[0].edge_exits[0]
+        result.cyclists[0].edge_exits[0] = (edge, 19)
+        with self.assertRaisesRegex(ValueError, "błędny czas odcinka"):
+            verify(graph, trips, [], result, "shortest", 1.0, (0, 3600))
+
     def test_sensor_window_reverse_and_arrival_after_window(self):
         graph = nx.MultiDiGraph()
         graph.add_edge("A", "B", length=100)
