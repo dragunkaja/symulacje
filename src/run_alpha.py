@@ -31,7 +31,7 @@ def draw_hourly_demand(graph, hourly_trips, warm_up_seconds, seed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--trips-per-hour", type=int, default=1200)
+    parser.add_argument("--trips-per-hour", type=int, default=600)
     parser.add_argument("--warm-up-minutes", type=int, default=15)
     parser.add_argument("--preference", type=float, required=True,
                         help="Scenario multiplier for infrastructure edges, in (0, 1].")
