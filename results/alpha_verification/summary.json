@@ -1,0 +1,53 @@
+{
+  "graph_sha256": "8c2fcc7740a97b704ed66456fb653168d07ce74367b0092c3b6e906810afdcc8",
+  "graph_nodes": 614,
+  "graph_edges": 1296,
+  "sensor_map_sha256": "05e9f5768b3aa4d111e748c43a824850606bf654b78d938269bb1b3ee39eecd2",
+  "sensor_source": "metadane_licznikow.csv",
+  "sensor_status": "provisional",
+  "sensor_directions": "both (assumption)",
+  "hour": "08:00–09:00",
+  "seed": 42,
+  "warm_up_seed": 43,
+  "warm_up_minutes": 15,
+  "warm_up_starts": 300,
+  "trips_per_hour": 1200,
+  "demand": "balanced across directed OD pairs",
+  "strategies": {
+    "shortest": {
+      "preference": 1.0,
+      "cyclists": 1500,
+      "started_in_window": 1200,
+      "completed": 1500,
+      "verification": {
+        "status": "passed",
+        "checked_rides": 1500,
+        "checked_segments": 36916
+      },
+      "sensor_crossings_in_window": {
+        "kotlarska": 83,
+        "grzegorzecka": 273
+      },
+      "mean_travel_minutes": 4.834,
+      "mean_travel_minutes_for_window_departures": 4.81
+    },
+    "infrastructure_preferred": {
+      "preference": 0.9,
+      "cyclists": 1500,
+      "started_in_window": 1200,
+      "completed": 1500,
+      "verification": {
+        "status": "passed",
+        "checked_rides": 1500,
+        "checked_segments": 36899
+      },
+      "sensor_crossings_in_window": {
+        "kotlarska": 118,
+        "grzegorzecka": 332
+      },
+      "mean_travel_minutes": 4.849,
+      "mean_travel_minutes_for_window_departures": 4.824
+    }
+  },
+  "agents_with_changed_route": 369
+}
