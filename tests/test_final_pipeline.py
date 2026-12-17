@@ -1,20 +1,26 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "calibration" / "src"))
+sys.path.insert(0, str(ROOT / "src"))
 
+import calibrate_parameters as calibration  # noqa: E402
 from demand_model import (  # noqa: E402
     HourlyBaseline,
     SeasonalDemandModel,
     build_demand_dataset,
     calculate_metrics,
 )
+from model_alpha import Trip, bicycle_allowed  # noqa: E402
+from sensors import SensorEdge  # noqa: E402
 from validate_input_data import validate_inputs  # noqa: E402
 
 
@@ -68,6 +74,40 @@ class CurrentDataIntegrationTests(unittest.TestCase):
         report = validate_inputs()
         failures = report[report["status"] == "FAIL"]
         self.assertTrue(failures.empty, failures.to_string(index=False))
+
+    def test_calibration_uses_filtered_graph_and_authoritative_sensor_map(self):
+        graph, sensors, _ = calibration.load_calibration_inputs()
+        self.assertTrue(all(bicycle_allowed(attrs) for *_, attrs in graph.edges(data=True)))
+        self.assertEqual(calibration.SENSOR_MAP_PATH, ROOT / "configs" / "sensor_map.csv")
+        self.assertEqual({sensor.sensor_id for sensor in sensors}, set(calibration.SENSOR_IDS.values()))
+
+
+class CalibrationDesIntegrationTests(unittest.TestCase):
+    def test_calibration_counts_sensor_at_fraction_and_does_not_call_legacy_simulator(self):
+        graph = nx.MultiDiGraph()
+        graph.add_edge("A", "B", key="0", length=100)
+        sensor = SensorEdge("kotlarska", "A", "B", "0", 0.25)
+        trips = [Trip("A", "B", -5, 18)]
+
+        with patch.object(
+            calibration.model,
+            "simulate",
+            side_effect=AssertionError("legacy"),
+            create=True,
+        ):
+            counts = calibration.simulate_sensor_counts(graph, trips, [sensor])
+
+        self.assertEqual(counts, {"Kotlarska": 1, "Grzegórzecka": 0})
+
+    def test_calibration_des_is_reproducible_for_the_same_trips(self):
+        graph = nx.MultiDiGraph()
+        graph.add_edge("A", "B", key="0", length=100)
+        sensor = SensorEdge("grzegorzecka", "A", "B", "0", 0.5)
+        trips = [Trip("A", "B", second, 18) for second in (0, 10, 3590)]
+
+        first = calibration.simulate_sensor_counts(graph, trips, [sensor])
+        second = calibration.simulate_sensor_counts(graph, trips, [sensor])
+        self.assertEqual(first, second)
 
 
 if __name__ == "__main__":

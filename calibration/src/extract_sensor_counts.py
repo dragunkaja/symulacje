@@ -1,4 +1,6 @@
 
+"""Historyczny ekstraktor wyników starego demonstratora model_alpha."""
+
 from pathlib import Path
 import pandas as pd
 

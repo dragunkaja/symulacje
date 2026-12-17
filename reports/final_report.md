@@ -1,27 +1,24 @@
 # Raport końcowy — symulacja ruchu rowerowego
 
-## Zakres
+## Zakres i implementacja
 
-Model przewiduje bezwzględną średnią liczbę przejazdów na godzinę na licznikach
-Kotlarska i Grzegórzecka. Model popytu uczono na latach 2023–2024. Rok 2025
-pozostawiono wyłącznie do walidacji czasowej. Główny eksperyment dotyczy dni
-roboczych o godzinie 8:00.
+Model popytu uczono na latach 2023–2024, a rok 2025 pozostawiono do walidacji
+czasowej. Kalibracja i walidacja używają `src/simulator.py`, grafu wczytanego z
+`bicycle_only=True` oraz `configs/sensor_map.csv`. Okno pomiarowe ma postać
+`[08:00,09:00)`, a rozgrzewka trwa 15 minut.
 
 ## Jakość danych
 
-- wykonane kontrole: 18;
-- zaliczone: 18;
+- wykonane kontrole: 20;
+- zaliczone: 20;
 - niezaliczone: 0.
 
-Profile miesięczne są zgodne z danymi dziennymi, zawierają 24 godziny i nie
-mają ujemnych wartości w okresie analitycznym. Punkty liczników są przypisane
-do dwóch skierowanych krawędzi. Przyjęto założenie, że opublikowane natężenie
-jest sumą obu kierunków.
+Wartości liczników są traktowane jako suma obu kierunków.
 
-## Model popytu
+## Model całkowitego popytu
 
 Model sezonowy jest średnią historyczną dla kombinacji miesiąc–typ dnia–godzina.
-Baseline zna jedynie typ dnia i godzinę, ale ignoruje miesiąc.
+Baseline zna jedynie typ dnia i godzinę.
 
 | wariant | MAE | RMSE | WAPE | bias |
 |---|---:|---:|---:|---:|
@@ -31,59 +28,32 @@ Baseline zna jedynie typ dnia i godzinę, ale ignoruje miesiąc.
 ## Kalibracja OD
 
 - obserwowany udział Kotlarskiej w treningu: 0.591;
-- wybrany zagregowany udział grupy OD: 0.675;
-- średnia liczba przejazdów przez liczniki na jednego agenta: 0.1825.
+- wybrany zagregowany udział grupy OD: 0.750;
+- przejazdy przez liczniki na jednego agenta: 0.2029.
 
-Pełna macierz 30 par OD nie jest identyfikowalna przy dwóch licznikach. Wynik
-należy interpretować jako kalibrację jednego zagregowanego scenariusza OD.
-Tabela `sensitivity_analysis.csv` pokazuje zmianę przewidywanego udziału
-Kotlarskiej dla wszystkich sprawdzonych wartości `od_share` od 0,40 do 0,75.
+Pełna macierz 30 par OD ma rząd 2 i nie jest identyfikowalna przy dwóch
+licznikach. Kalibrowany jest tylko jeden zagregowany udział grupy OD.
 
-## Walidacja zintegrowanego modelu na 2025 roku
+## Walidacja na 2025 roku
 
 | sensor | MAE | RMSE | WAPE | bias |
 |---|---:|---:|---:|---:|
-| Grzegórzecka | 13.75 | 15.69 | 12.06% | -3.33 |
-| Kotlarska | 23.91 | 32.29 | 16.77% | 14.86 |
-| Total | 33.80 | 43.56 | 13.17% | 11.52 |
+| Grzegórzecka | 13.71 | 15.69 | 12.03% | -0.39 |
+| Kotlarska | 19.79 | 26.24 | 13.88% | 5.73 |
+| Total | 32.81 | 40.24 | 12.79% | 5.33 |
 
-Przedziały predykcji wynikają z 30 realizacji z różnymi ziarnami. Parametry
-modelu nie były ponownie dopasowywane do 2025 roku.
+Wykorzystano 30 realizacji dla każdego miesiąca. Parametry
+nie były ponownie dopasowywane do 2025 roku.
 
 ## Scenariusze infrastrukturalne
 
-- `closure`: odcinek `595751041–595751044` — Najbardziej obciążony odcinek spoza liczników, którego usunięcie zachowuje silną spójność grafu.
-- `improvement`: odcinek `311337241–3723590006` — Odcinek bez ZTP; koszt uogólniony zmniejszony do 0.70 długości.
-
-| Scenariusz | Kotlarska | Grzegórzecka | czas [min] | zmienione trasy |
-|---|---:|---:|---:|---:|
-| baseline | 179.0 | 124.4 | 4.67 | 0.0% |
-| closure | 179.0 | 124.4 | 4.89 | 35.6% |
-| improvement | 179.0 | 124.4 | 4.68 | 17.8% |
-
-Scenariusze są hipotetycznymi eksperymentami „co-jeśli”. Nie są prognozą
-skutków zatwierdzonej inwestycji.
+Nie są uruchamiane w tym pipeline. Dotychczasowe pliki scenariuszy pochodzą ze
+starszego silnika i są wynikami historycznymi. Wymagają osobnej migracji do DES.
 
 ## Ograniczenia
 
-- dostępne są tylko dwa liczniki, oba używane przy kalibracji struktury OD;
-- nie wykonano niezależnej walidacji przestrzennej na trzecim liczniku;
+- dostępne są tylko dwa liczniki;
+- brak niezależnej walidacji przestrzennej na trzecim liczniku;
 - źródła i cele podróży są syntetyczne;
-- model popytu odwzorowuje sezonowość historyczną, ale nie wykorzystuje pogody;
-- sieć OSM i dane pomiarowe mogą reprezentować różne momenty w czasie;
+- model popytu nie wykorzystuje pogody;
 - model nie zawiera korków, sygnalizacji ani interakcji między rowerzystami.
-
-## Pliki wynikowe
-
-- `calibration/results/processed/data_quality_report.csv`;
-- `calibration/results/processed/demand_model_validation.csv`;
-- `calibration/results/processed/od_share_calibration.csv`;
-- `calibration/results/processed/final_validation.csv`;
-- `calibration/results/processed/final_validation_metrics.csv`;
-- `calibration/results/processed/sensitivity_analysis.csv`;
-- `calibration/results/processed/scenario_results.csv`;
-- `calibration/results/processed/scenario_summary.csv`;
-- `reports/figures/demand_validation_2025.png`;
-- `reports/figures/final_validation_2025.png`;
-- `reports/figures/scenario_comparison.png`;
-- `reports/figures/scenario_edges_map.png`.

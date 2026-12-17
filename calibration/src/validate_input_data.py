@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import calendar
 from pathlib import Path
+import sys
 
 import networkx as nx
 import pandas as pd
@@ -16,9 +17,14 @@ RESULTS_DIR = ROOT / "calibration" / "results" / "processed"
 DAILY_PATH = DATA_DIR / "Liczniki-dzienne.csv"
 MONTHLY_PATH = DATA_DIR / "wszystkie_dane_miesieczne.csv"
 GRAPH_PATH = DATA_DIR / "processed" / "osm_kotlarska_ztp.graphml"
-CANDIDATES_PATH = RESULTS_DIR / "sensor_edge_candidates_alpha.csv"
+SENSOR_MAP_PATH = ROOT / "configs" / "sensor_map.csv"
 SENSORS = ("Kotlarska", "Grzegórzecka")
+SENSOR_IDS = {"Kotlarska": "kotlarska", "Grzegórzecka": "grzegorzecka"}
 MONTHLY_FIELDS = (("kotlarska", "Kotlarska"), ("grzegorzecka", "Grzegórzecka"))
+
+sys.path.insert(0, str(ROOT / "src"))
+from model_alpha import load_network  # noqa: E402
+from sensors import load_sensor_map  # noqa: E402
 
 
 def _check(name, passed, value, expected, details=""):
@@ -105,23 +111,16 @@ def validate_inputs() -> pd.DataFrame:
         ]
     )
 
-    candidates = pd.read_csv(CANDIDATES_PATH, dtype={"u": str, "v": str, "key": str})
-    confirmed = candidates[candidates["confirmed"].astype(bool)]
-    confirmed_counts = confirmed.groupby("sensor_name").size().to_dict()
+    graph = load_network(GRAPH_PATH, bicycle_only=True)
+    sensor_map = load_sensor_map(SENSOR_MAP_PATH, graph)
+    mapped_counts = {
+        sensor_id: sum(entry.sensor_id == sensor_id for entry in sensor_map)
+        for sensor_id in SENSOR_IDS.values()
+    }
     for sensor in SENSORS:
-        count = int(confirmed_counts.get(sensor, 0))
-        checks.append(_check(f"{sensor}_confirmed_edges", count == 2, count, 2))
-    maximum_distance = float(confirmed["distance_m"].max()) if not confirmed.empty else float("inf")
-    checks.append(
-        _check(
-            "sensor_edge_max_distance_m",
-            maximum_distance <= 5,
-            round(maximum_distance, 3),
-            "<= 5 m",
-        )
-    )
+        count = mapped_counts[SENSOR_IDS[sensor]]
+        checks.append(_check(f"{sensor}_mapped_edges", count == 2, count, 2))
 
-    graph = nx.read_graphml(GRAPH_PATH)
     missing_lengths = 0
     nonpositive_lengths = 0
     for _, _, attributes in graph.edges(data=True):
@@ -132,6 +131,14 @@ def validate_inputs() -> pd.DataFrame:
     checks.extend(
         [
             _check("graph_is_directed", graph.is_directed(), graph.is_directed(), True),
+            _check(
+                "graph_is_strongly_connected",
+                nx.is_strongly_connected(graph),
+                nx.is_strongly_connected(graph),
+                True,
+            ),
+            _check("graph_nodes", graph.number_of_nodes() > 0, graph.number_of_nodes(), "> 0"),
+            _check("graph_edges", graph.number_of_edges() > 0, graph.number_of_edges(), "> 0"),
             _check("graph_missing_lengths", missing_lengths == 0, missing_lengths, 0),
             _check("graph_nonpositive_lengths", nonpositive_lengths == 0, nonpositive_lengths, 0),
         ]

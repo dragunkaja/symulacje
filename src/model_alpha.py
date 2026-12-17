@@ -1,18 +1,9 @@
-"""Prototyp alfa: mikrosymulacja rowerzystów na grafie OSM.
-
-Historyczny demonstrator i funkcje wspólne z alfą DES.
-Uruchom z katalogu głównego repozytorium:
-    python src/model_alpha.py                      # demonstrator historyczny
-    python src/run_alpha.py --preference 0.90      # alfa DES
-"""
+"""Wspólne przygotowanie grafu, stref, podróży i tras rowerowych."""
 
 from __future__ import annotations
 
-import csv
-import heapq
 import random
 from ast import literal_eval
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 import json
@@ -26,12 +17,8 @@ ZONES_PATH = Path("data/Rejony_komunikacyjne.geojson")
 MIN_NODES_PER_ZONE = 10
 MIN_TRIP_LENGTH_M = 300
 MAX_TRIP_LENGTH_M = 2500
-RESULTS_DIR = Path("results")
 SEED = 42
-N_CYCLISTS = 717  # PRZYKŁADOWA wartość, nie pochodzi z pomiarów
 SIMULATION_SECONDS = 3600
-BIKE_PREFERENCE_FACTOR = 0.7
-OSM_BIKE_PREFERENCE_FACTOR = 0.7
 
 @dataclass(frozen=True)
 class Trip:
@@ -149,31 +136,8 @@ def edge_cost(attributes: dict, strategy: str, *, preference: float = 1.0) -> fl
     if strategy == "shortest":
         return length
 
-    if strategy == "scenario":
-        return float(attributes.get("scenario_cost_factor", 1.0)) * length
-
     if strategy == "infrastructure_preferred":
         return length * preference if has_bicycle_infrastructure(attributes) else length
-
-    if strategy == "bike_preferred_osm":
-        highway = attributes.get("highway", "")
-        if isinstance(highway, str) and highway.startswith("["):
-            highway = literal_eval(highway)
-        tags = [highway] if isinstance(highway, str) else highway
-        if "cycleway" in tags:
-            return OSM_BIKE_PREFERENCE_FACTOR * length
-        return length
-
-    if strategy == "bike_preferred":
-        ztp_bike = (
-            str(attributes.get("ztp_bike_infrastructure", "no")).lower()
-            == "yes"
-        )
-
-        if ztp_bike:
-            return BIKE_PREFERENCE_FACTOR * length
-
-        return length
 
     raise ValueError("Nieznana strategia")
 
@@ -181,13 +145,7 @@ def edge_cost(attributes: dict, strategy: str, *, preference: float = 1.0) -> fl
 def find_route(graph: nx.MultiDiGraph, origin: str,
                destination: str, strategy: str,
                *, preference: float = 1.0) -> list[str]:
-    if strategy not in {
-        "shortest",
-        "bike_preferred",
-        "bike_preferred_osm",
-        "infrastructure_preferred",
-        "scenario",
-    }:
+    if strategy not in {"shortest", "infrastructure_preferred"}:
         raise ValueError("Nieznana strategia")
 
     if not 0 < preference <= 1:
@@ -281,64 +239,3 @@ def draw_trips(
 
     return trips
 
-
-def simulate(graph: nx.MultiDiGraph, trips: list[Trip], strategy: str,
-             horizon: int = SIMULATION_SECONDS) -> tuple[Counter, list[float]]:
-    """Zdarzenia: rowerzysta wjeżdża na kolejny odcinek swojej trasy."""
-    routes = [find_route(graph, trip.origin, trip.destination, strategy)
-              for trip in trips]
-    queue = [(trip.start_second, idx, 0) for idx, trip in enumerate(trips)]
-    heapq.heapify(queue)
-    crossings: Counter = Counter()
-    durations: list[float] = []
-
-    while queue:
-        time, cyclist_id, segment_idx = heapq.heappop(queue)
-        trip = trips[cyclist_id]
-        route = routes[cyclist_id]
-        if segment_idx == len(route) - 1:
-            durations.append(time - trip.start_second)
-            continue
-
-        u, v = route[segment_idx], route[segment_idx + 1]
-        key, attributes = chosen_edge(graph, u, v, strategy)
-        travel_seconds = edge_length(attributes) / (trip.speed_kmh / 3.6)
-
-        # Liczymy przejazd przez ŚRODEK odcinka, nie jego początek.
-        if time + travel_seconds / 2 < horizon:
-            crossings[(u, v, key)] += 1
-
-        heapq.heappush(queue, (time + travel_seconds, cyclist_id, segment_idx + 1))
-
-    return crossings, durations
-
-
-def save_edge_counts(path: Path, crossings: Counter) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.writer(file)
-        writer.writerow(["u", "v", "key", "simulated_passages"])
-        for (u, v, key), count in crossings.most_common():
-            writer.writerow([u, v, key, count])
-
-
-def main() -> None:
-    if not GRAPH_PATH.exists():
-        raise FileNotFoundError(
-            f"Brak {GRAPH_PATH}. Najpierw uruchom notebook 01_environment_data.ipynb "
-            "i zapisz graf do data/raw/.")
-
-    graph = load_network(GRAPH_PATH)
-    trips = draw_trips(graph, N_CYCLISTS)
-    for strategy in ("shortest", "bike_preferred"):
-        counts, durations = simulate(graph, trips, strategy)
-        save_edge_counts(RESULTS_DIR / f"alpha_{strategy}.csv", counts)
-        print(f"{strategy}: ukończono {len(durations)} podróży, "
-              f"średni czas = {sum(durations) / len(durations) / 60:.2f} min, "
-              f"odcinków z ruchem = {len(counts)}")
-
-    print("Wyniki zapisano w results/. To NIE jest jeszcze kalibracja z licznikami.")
-
-
-if __name__ == "__main__":
-    main()
