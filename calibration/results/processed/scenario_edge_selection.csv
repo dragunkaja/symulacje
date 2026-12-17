@@ -1,0 +1,3 @@
+scenario,u,v,baseline_sample_flow,selection_note
+closure,595751041,595751044,595,"Najbardziej obciążony odcinek spoza liczników, którego usunięcie zachowuje silną spójność grafu."
+improvement,311337241,3723590006,175,Odcinek bez ZTP; koszt uogólniony zmniejszony do 0.70 długości.

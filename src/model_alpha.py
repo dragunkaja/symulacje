@@ -106,6 +106,9 @@ def edge_cost(attributes: dict, strategy: str) -> float:
     if strategy == "shortest":
         return length
 
+    if strategy == "scenario":
+        return float(attributes.get("scenario_cost_factor", 1.0)) * length
+
     if strategy == "bike_preferred_osm":
         highway = attributes.get("highway", "")
         if isinstance(highway, str) and highway.startswith("["):
@@ -131,7 +134,9 @@ def edge_cost(attributes: dict, strategy: str) -> float:
 
 def find_route(graph: nx.MultiDiGraph, origin: str,
                destination: str, strategy: str) -> list[str]:
-    if strategy not in {"shortest", "bike_preferred", "bike_preferred_osm"}:
+    if strategy not in {
+        "shortest", "bike_preferred", "bike_preferred_osm", "scenario"
+    }:
         raise ValueError("Nieznana strategia")
 
     # MultiDiGraph może mieć kilka równoległych krawędzi u -> v.

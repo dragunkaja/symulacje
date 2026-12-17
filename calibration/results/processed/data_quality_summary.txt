@@ -1,0 +1,5 @@
+Kontrole: 18
+PASS: 18
+FAIL: 0
+
+Założenie: wartości liczników są traktowane jako suma obu kierunków.
