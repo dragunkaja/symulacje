@@ -38,6 +38,10 @@ class ModelAlphaTests(unittest.TestCase):
         self.assertEqual(edge_cost(ztp_edge, "bike_preferred_osm"), 100)
         self.assertEqual(edge_cost(ztp_edge, "bike_preferred"), 70)
 
+    def test_scenario_cost(self):
+        edge = {"length": 100, "scenario_cost_factor": 0.7}
+        self.assertEqual(edge_cost(edge, "scenario"), 70)
+
 
 if __name__ == "__main__":
     unittest.main()

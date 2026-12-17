@@ -404,15 +404,15 @@ Struktura jest docelowa. Katalogi i moduły należy tworzyć wtedy, gdy są potr
 
 ## 12. Plan realizacji i kryteria ukończenia
 
-- [ ] **Etap 0 — audyt danych:** kompletność, pochodzenie, licencje, profile, pogoda, rozbieżności liczników.
-- [ ] **Etap 1 — obszar i sieć:** wybór obszaru, pobranie grafu, kontrola topologii, mapa liczników.
-- [ ] **Etap 2 — spójny pipeline:** dane long, profile godzinowe, warstwy przestrzenne, metadane i testy.
-- [ ] **Etap 3 — popyt OD:** definicja stref, macierz przypisania liczników do tras, test identyfikowalności.
-- [ ] **Etap 4 — model bazowy:** agenci, sieć, generowanie podróży, zapis przepływów.
-- [ ] **Etap 5 — wybór trasy:** porównanie reguł i kalibracja parametrów.
-- [ ] **Etap 6 — walidacja:** okres testowy, metryki, analiza błędów i wrażliwości.
-- [ ] **Etap 7 — scenariusze:** zmiany infrastruktury i porównanie wyników.
-- [ ] **Etap 8 — raport:** wyniki, ograniczenia, powtarzalność i prezentacja.
+- [x] **Etap 0 — audyt danych:** kompletność, profile i zgodność źródeł użytych w eksperymencie.
+- [x] **Etap 1 — obszar i sieć:** wybór obszaru, graf, kontrola topologii i przypisanie liczników.
+- [x] **Etap 2 — spójny pipeline:** profile godzinowe, dane przetworzone, automatyczne kontrole i testy.
+- [x] **Etap 3 — popyt OD:** strefy, macierz przypisania, test identyfikowalności i parametr zagregowany.
+- [x] **Etap 4 — model bazowy:** agenci, sieć, generowanie podróży i przepływy.
+- [x] **Etap 5 — wybór trasy:** porównanie reguł i wybór wariantu najkrótszej trasy.
+- [x] **Etap 6 — walidacja:** rok 2025, metryki, błędy, 30 ziaren i analiza wrażliwości.
+- [x] **Etap 7 — scenariusze:** zamknięcie i poprawa odcinka.
+- [x] **Etap 8 — raport:** tabele, wykresy, ograniczenia i instrukcja reprodukcji.
 
 ### Minimalne kryteria ukończenia projektu
 
@@ -437,11 +437,46 @@ Struktura jest docelowa. Katalogi i moduły należy tworzyć wtedy, gdy są potr
 | Profil godzinowy jednego licznika | Ryzyko błędnego przeniesienia wzorca | Pobierać profile osobno lub jasno oznaczyć uproszczenie |
 | Zmiany infrastruktury w czasie | Sieć może nie odpowiadać historycznym pomiarom | Ustalić datę referencyjną sieci i zakres analizy; oznaczyć niezgodność czasową |
 
-## 14. Zespół i status
+## 14. Końcowy pipeline eksperymentalny
 
-Projekt jest realizowany etapowo. Pierwszym rezultatem ma być audyt danych i decyzja o obszarze, a nie rozbudowany interfejs ani pełny symulator.
+Końcowy wariant projektu jest uruchamiany jednym poleceniem z katalogu głównego:
 
-**Aktualny status:** koncepcja modelu i wstępny audyt dwóch plików licznikowych. Wybór obszaru, silnika po teście porównawczym, model OD i parametry zachowania agentów wymagają zatwierdzenia na podstawie audytu danych.
+```bash
+python calibration/src/final_pipeline.py
+```
+
+Pipeline wykonuje kolejno:
+
+1. automatyczną walidację danych wejściowych;
+2. budowę sezonowego modelu popytu na danych z lat 2023–2024;
+3. kalibrację jednego zagregowanego udziału OD;
+4. walidację czasową na wszystkich miesiącach 2025 roku dla dni roboczych o 8:00;
+5. dwa hipotetyczne scenariusze infrastrukturalne;
+6. zapis tabel, wykresów i raportu `reports/final_report.md`.
+
+Model popytu wykorzystuje średnią historyczną dla kombinacji miesiąc–typ dnia–godzina.
+Baseline pomija miesiąc. Bezwzględna prognoza popytu jest przeliczana na liczbę
+agentów za pomocą średniej liczby przejazdów przez liczniki przypadającej na jednego
+agenta. Rok 2025 nie jest używany do doboru parametrów.
+
+Testy:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Najważniejsze wyniki są zapisywane w `calibration/results/processed/`, a wykresy
+w `reports/figures/`. Opublikowane wartości liczników są traktowane jako suma obu
+kierunków; jest to jawne założenie modelu wymagające potwierdzenia w dokumentacji
+źródła.
+
+## 15. Status
+
+Końcowy pipeline jest zaimplementowany i odtwarzalny. Obejmuje model sezonowego
+popytu, zagregowaną kalibrację OD, walidację na odłożonym roku 2025, analizę
+wrażliwości i dwa scenariusze infrastrukturalne. Projekt pozostaje modelem
+warunkowym: dwa liczniki nie pozwalają zidentyfikować pełnej macierzy OD ani
+przeprowadzić niezależnej walidacji przestrzennej.
 
 ## 15. Literatura i dokumentacja
 

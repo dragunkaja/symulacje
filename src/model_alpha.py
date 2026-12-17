@@ -149,6 +149,9 @@ def edge_cost(attributes: dict, strategy: str, *, preference: float = 1.0) -> fl
     if strategy == "shortest":
         return length
 
+    if strategy == "scenario":
+        return float(attributes.get("scenario_cost_factor", 1.0)) * length
+
     if strategy == "infrastructure_preferred":
         return length * preference if has_bicycle_infrastructure(attributes) else length
 
@@ -176,8 +179,15 @@ def edge_cost(attributes: dict, strategy: str, *, preference: float = 1.0) -> fl
 
 
 def find_route(graph: nx.MultiDiGraph, origin: str,
-               destination: str, strategy: str, *, preference: float = 1.0) -> list[str]:
-    if strategy not in {"shortest", "bike_preferred", "bike_preferred_osm", "infrastructure_preferred"}:
+               destination: str, strategy: str,
+               *, preference: float = 1.0) -> list[str]:
+    if strategy not in {
+        "shortest",
+        "bike_preferred",
+        "bike_preferred_osm",
+        "infrastructure_preferred",
+        "scenario",
+    }:
         raise ValueError("Nieznana strategia")
 
     if not 0 < preference <= 1:

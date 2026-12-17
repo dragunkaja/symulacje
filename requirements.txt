@@ -1,4 +1,6 @@
 matplotlib>=3.6
 networkx
+numpy
+pandas
 pyproj
 shapely
