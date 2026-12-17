@@ -1,2 +1,2 @@
-train_years,test_year,primary_day_type,primary_hour,strategy,od_share,observed_training_Kotlarska_share,passages_per_agent,validation_seeds,scenario_seeds
-"2023,2024",2025,weekday,8,shortest,0.675,0.5914131812420785,0.18250000000000002,"100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129","200,201,202,203,204,205,206,207,208,209"
+train_years,test_year,primary_day_type,primary_hour,strategy,od_share,observed_training_Kotlarska_share,passages_per_agent,validation_seeds,engine,graph_filter,sensor_map,measurement_window,warm_up_minutes
+"2023,2024",2025,weekday,8,shortest,0.75,0.5914131812420785,0.20290000000000002,"100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129",src/simulator.py,bicycle_only=True,configs/sensor_map.csv,"[08:00,09:00)",15

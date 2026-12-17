@@ -1,3 +1,9 @@
+"""Historyczne przygotowanie kandydatów krawędzi liczników.
+
+Plik nie jest używany przez aktywną kalibrację. Źródłem prawdy jest
+``configs/sensor_map.csv`` wczytywany przez ``src/sensors.py``.
+"""
+
 from __future__ import annotations
 
 import ast

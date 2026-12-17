@@ -1,5 +1,14 @@
+"""Kalibracja popytu OD uruchamiana na wspólnym silniku DES.
+
+Aktywna kalibracja korzysta z tego samego grafu, mapy czujników, okna
+pomiarowego i mechanizmu trasowania co ``src/run_alpha.py``.
+"""
+
+from __future__ import annotations
+
 import argparse
 from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 from random import Random
 import sys
@@ -7,92 +16,88 @@ import sys
 import numpy as np
 import pandas as pd
 
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 import model_alpha as model
+from sensors import load_sensor_map
+from simulator import simulate as des_simulate
 
-CANDIDATES_PATH = ROOT / "calibration/results/processed/sensor_edge_candidates_alpha.csv"
+
 REFERENCE_PATH = ROOT / "calibration/results/processed/calibration_hourly_reference.csv"
 OD_MATRIX_PATH = ROOT / "calibration/results/processed/od_assignment_matrix.csv"
+SENSOR_MAP_PATH = ROOT / "configs/sensor_map.csv"
 OUTPUT_DIR = ROOT / "calibration/results/processed"
 
-N_VALUES = [400, 500, 600, 700, 717, 800, 900, 1000, 1100]
-BIKE_FACTORS = [1.00, 0.95, 0.90, 0.85, 0.80, 0.75, 0.70]
-
 SENSORS = ["Kotlarska", "Grzegórzecka"]
+SENSOR_IDS = {"Kotlarska": "kotlarska", "Grzegórzecka": "grzegorzecka"}
+WINDOW = (0, model.SIMULATION_SECONDS)
+WARM_UP_SECONDS = 15 * 60
+PREFERRED_STRATEGY_FACTOR = 0.90
+
 OD_N_VALUES = range(800, 1601, 50)
 OD_SHARES = [percent / 1000 for percent in range(400, 751, 25)]
 FIT_SEEDS = range(42, 47)
 VALIDATION_SEEDS = range(47, 52)
 
 
-def load_data(month=10):
-    candidates = pd.read_csv(
-        CANDIDATES_PATH,
-        dtype={"u": str, "v": str, "key": str}
-    )
-
-    candidates = candidates[
-        candidates["coord_source"] == "metadane_licznikow.csv"
-    ]
-
+def load_targets(month=10, *, years=(2025,)):
     reference = pd.read_csv(REFERENCE_PATH)
-
-    reference = reference[
-        (reference["year"] == 2025)
+    selected = reference[
+        reference["year"].isin(years)
         & (reference["month"] == month)
         & (reference["day_type"] == "weekday")
         & (reference["hour"] == 8)
     ]
-
-    targets = reference.set_index("sensor")["avg"].to_dict()
-
+    targets = selected.groupby("sensor")["avg"].mean().to_dict()
     if any(sensor not in targets for sensor in SENSORS):
-        raise ValueError("Brak danych referencyjnych.")
-
-    return candidates, targets
-
+        raise ValueError("Brak danych referencyjnych dla obu liczników.")
+    return targets
 
 
-def count_sensor_passages(crossings, candidates, *, require_match=True):
-    normalized_crossings = {
-        (str(u), str(v), str(key)): count
-        for (u, v, key), count in crossings.items()
+def load_calibration_inputs(month=10):
+    """Wczytuje jedyny aktywny graf i jedyną mapę czujników."""
+    graph = model.load_network(ROOT / model.GRAPH_PATH, bicycle_only=True)
+    sensors = load_sensor_map(SENSOR_MAP_PATH, graph)
+    if {sensor.sensor_id for sensor in sensors} != set(SENSOR_IDS.values()):
+        raise ValueError("Mapa czujników nie zawiera dokładnie obu liczników.")
+    return graph, sensors, load_targets(month)
+
+
+def count_sensor_passages(sensor_counts):
+    """Tłumaczy stabilne identyfikatory na etykiety z tabel pomiarowych."""
+    return {
+        label: int(sensor_counts.get(sensor_id, 0))
+        for label, sensor_id in SENSOR_IDS.items()
     }
 
-    result = {sensor: 0 for sensor in SENSORS}
-    matched_edges = 0
 
-    for row in candidates.itertuples(index=False):
-        edge = (str(row.u), str(row.v), str(row.key))
-
-        if edge in normalized_crossings:
-            matched_edges += 1
-
-        result[row.sensor_name] += normalized_crossings.get(edge, 0)
-
-    if require_match and matched_edges == 0:
-        raise RuntimeError(
-            "Nie znaleziono żadnej krawędzi licznika w wynikach symulacji."
-        )
-
-    return result
+def simulate_sensor_counts(
+    graph,
+    trips,
+    sensors,
+    strategy="shortest",
+    *,
+    preference=1.0,
+):
+    result = des_simulate(
+        graph,
+        trips,
+        sensors,
+        strategy,
+        window=WINDOW,
+        preference=preference,
+    )
+    return count_sensor_passages(result.sensor_counts)
 
 
 def calculate_metrics(counts, targets):
-    errors = np.array([
-        counts[sensor] - targets[sensor]
-        for sensor in SENSORS
-    ])
-
+    errors = np.array([counts[sensor] - targets[sensor] for sensor in SENSORS])
     return {
         "MAE": np.mean(np.abs(errors)),
-        "RMSE": np.sqrt(np.mean(errors ** 2)),
-        "WAPE_pct": (
-            np.abs(errors).sum()
-            / sum(targets.values()) * 100
-        )
+        "RMSE": np.sqrt(np.mean(errors**2)),
+        "WAPE_pct": np.abs(errors).sum() / sum(targets.values()) * 100,
     }
 
 
@@ -110,19 +115,24 @@ def load_od_groups(graph):
         if origin != destination
     }
     if len(pairs) != len(expected) or set(pairs) != expected:
-        raise ValueError("Macierz OD nie odpowiada parom stref w grafie.")
+        raise ValueError(
+            "Macierz OD nie odpowiada strefom aktywnego grafu. "
+            "Uruchom calibration/src/analyze_od_identifiability.py."
+        )
     favors_kotlarska = matrix["p_Kotlarska"] > matrix["p_Grzegorzecka"]
-    kotlarska_pairs = {pair for pair, favored in zip(pairs, favors_kotlarska) if favored}
-    groups = sorted(kotlarska_pairs), sorted(expected - kotlarska_pairs)
+    first_group = {pair for pair, favored in zip(pairs, favors_kotlarska) if favored}
+    groups = sorted(first_group), sorted(expected - first_group)
     if not all(groups):
-        raise ValueError("Obie grupy OD muszą zawierać pary stref.")
+        raise ValueError("Obie zagregowane grupy OD muszą zawierać pary stref.")
     return groups, zone_by_node
 
 
 def summarize_od_runs(runs, targets):
     return {
         **{sensor: np.mean([counts[sensor] for counts in runs]) for sensor in SENSORS},
-        **pd.DataFrame([calculate_metrics(counts, targets) for counts in runs]).mean().to_dict(),
+        **pd.DataFrame([calculate_metrics(counts, targets) for counts in runs])
+        .mean()
+        .to_dict(),
     }
 
 
@@ -148,73 +158,147 @@ def draw_od_group_trips(graph, groups, zone_by_node, pool_size, seed):
     trip_groups = []
     for pairs in groups:
         order = rng.sample(pairs, len(pairs))
-        trip_groups.append([trip for row in zip(*(pools[pair] for pair in order)) for trip in row])
+        trip_groups.append(
+            [trip for row in zip(*(pools[pair] for pair in order)) for trip in row]
+        )
     return trip_groups
 
 
-def run_od_grid(graph, candidates, groups, zone_by_node, configurations, seeds):
-    """Sum passages from shared trip samples. Trips in model alpha are independent."""
+def _warm_up_trips(trips, warm_up_seconds=WARM_UP_SECONDS):
+    return [
+        replace(
+            trip,
+            start_second=(
+                trip.start_second * warm_up_seconds / model.SIMULATION_SECONDS
+                - warm_up_seconds
+            ),
+        )
+        for trip in trips
+    ]
+
+
+def _incremental_counts(
+    graph,
+    sensors,
+    trips,
+    sizes,
+    strategy,
+    preference,
+):
+    totals = dict.fromkeys(SENSORS, 0)
+    counts_by_size = {0: totals.copy()}
+    offset = 0
+    for size in sizes:
+        counts = simulate_sensor_counts(
+            graph,
+            trips[offset:size],
+            sensors,
+            strategy,
+            preference=preference,
+        )
+        totals = {sensor: totals[sensor] + counts[sensor] for sensor in SENSORS}
+        counts_by_size[size] = totals.copy()
+        offset = size
+    return counts_by_size
+
+
+def run_configurations(
+    graph,
+    sensors,
+    groups,
+    zone_by_node,
+    configurations,
+    seeds,
+    strategy="shortest",
+    *,
+    preference=1.0,
+):
+    """Uruchamia konfiguracje na wspólnych próbach popytu wraz z rozgrzewką."""
     allocations = [allocate_od_trips(n, share) for n, share in configurations]
+    warm_allocations = [
+        tuple(round(size * WARM_UP_SECONDS / model.SIMULATION_SECONDS) for size in sizes)
+        for sizes in allocations
+    ]
     requested_sizes = [sorted(set(sizes)) for sizes in zip(*allocations)]
+    requested_warm_sizes = [sorted(set(sizes)) for sizes in zip(*warm_allocations)]
     pool_size = od_pool_size(groups, allocations)
+    warm_pool_size = od_pool_size(groups, warm_allocations)
     runs = [[] for _ in configurations]
 
     for seed in seeds:
-        print(f"Symulacja OD, seed={seed}", flush=True)
+        print(f"  symulacja DES: strategia={strategy}, seed={seed}", flush=True)
         trip_groups = draw_od_group_trips(graph, groups, zone_by_node, pool_size, seed)
+        warm_groups = [
+            _warm_up_trips(trips)
+            for trips in draw_od_group_trips(
+                graph, groups, zone_by_node, warm_pool_size, seed + 100_000
+            )
+        ]
+
         group_counts = []
-        for trips, sizes in zip(trip_groups, requested_sizes):
-            totals = dict.fromkeys(SENSORS, 0)
-            counts_by_size = {}
-            offset = 0
-            for size in sizes:
-                crossings, _ = model.simulate(graph, trips[offset:size], "shortest")
-                counts = count_sensor_passages(crossings, candidates, require_match=False)
-                totals = {sensor: totals[sensor] + counts[sensor] for sensor in SENSORS}
-                counts_by_size[size] = totals
-                offset = size
-            group_counts.append(counts_by_size)
+        for group_index in range(len(groups)):
+            main_counts = _incremental_counts(
+                graph,
+                sensors,
+                trip_groups[group_index],
+                requested_sizes[group_index],
+                strategy,
+                preference,
+            )
+            warm_counts = _incremental_counts(
+                graph,
+                sensors,
+                warm_groups[group_index],
+                requested_warm_sizes[group_index],
+                strategy,
+                preference,
+            )
+            group_counts.append((main_counts, warm_counts))
 
-        for position, (first, second) in enumerate(allocations):
-            runs[position].append({
-                sensor: group_counts[0][first][sensor] + group_counts[1][second][sensor]
-                for sensor in SENSORS
-            })
+        for position, allocation in enumerate(allocations):
+            warm_allocation = warm_allocations[position]
+            runs[position].append(
+                {
+                    sensor: sum(
+                        group_counts[group_index][0][allocation[group_index]][sensor]
+                        + group_counts[group_index][1][warm_allocation[group_index]][sensor]
+                        for group_index in range(len(groups))
+                    )
+                    for sensor in SENSORS
+                }
+            )
     return runs
-
-
-def load_confirmed_od_data():
-    candidates, targets = load_data()
-    candidates = candidates[candidates["confirmed"]]
-    graph = model.load_network(model.GRAPH_PATH)
-    graph_edges = {(str(u), str(v), str(key)) for u, v, key in graph.edges(keys=True)}
-    sensor_edges = set(zip(candidates["u"], candidates["v"], candidates["key"]))
-    if set(candidates["sensor_name"]) != set(SENSORS) or not sensor_edges <= graph_edges:
-        raise ValueError("Brak poprawnego, potwierdzonego przypisania dla obu liczników.")
-    return graph, candidates, targets
 
 
 def od_grid_configurations(groups):
     baseline = (600, len(groups[0]) / sum(map(len, groups)))
-    grid = [(n, share) for n in OD_N_VALUES for share in OD_SHARES]
-    return grid, baseline
+    return [(n, share) for n in OD_N_VALUES for share in OD_SHARES], baseline
 
 
 def calibrate_od():
-    graph, candidates, targets = load_confirmed_od_data()
+    graph, sensors, targets = load_calibration_inputs()
     groups, zone_by_node = load_od_groups(graph)
     grid, baseline = od_grid_configurations(groups)
-    fit_runs = run_od_grid(graph, candidates, groups, zone_by_node, [*grid, baseline], FIT_SEEDS)
-    fit_results = pd.DataFrame([
-        {"agents": n, "od_share": share, **summarize_od_runs(runs, targets)}
-        for (n, share), runs in zip(grid, fit_runs)
-    ])
+    fit_runs = run_configurations(
+        graph, sensors, groups, zone_by_node, [*grid, baseline], FIT_SEEDS
+    )
+    fit_results = pd.DataFrame(
+        [
+            {"agents": n, "od_share": share, **summarize_od_runs(runs, targets)}
+            for (n, share), runs in zip(grid, fit_runs)
+        ]
+    )
     best_index = fit_results.sort_values(["MAE", "RMSE"]).index[0]
     best = grid[best_index]
 
-    _, validation_targets = load_data(month=11)
-    validation_runs = run_od_grid(
-        graph, candidates, groups, zone_by_node, [best, baseline], VALIDATION_SEEDS
+    validation_targets = load_targets(month=11)
+    validation_runs = run_configurations(
+        graph,
+        sensors,
+        groups,
+        zone_by_node,
+        [best, baseline],
+        VALIDATION_SEEDS,
     )
     evaluation = []
     for period, observed, seeds, selected_runs in (
@@ -223,191 +307,91 @@ def calibrate_od():
     ):
         comparisons = zip(("calibrated_od", "uniform_od"), (best, baseline), selected_runs)
         for label, (n, share), runs in comparisons:
-            evaluation.append({
-                "period": period,
-                "scenario": label,
-                "agents": n,
-                "od_share": share,
-                "seeds": ",".join(map(str, seeds)),
-                **{f"observed_{sensor}": observed[sensor] for sensor in SENSORS},
-                **summarize_od_runs(runs, observed),
-            })
+            evaluation.append(
+                {
+                    "period": period,
+                    "scenario": label,
+                    "agents": n,
+                    "od_share": share,
+                    "seeds": ",".join(map(str, seeds)),
+                    **{f"observed_{sensor}": observed[sensor] for sensor in SENSORS},
+                    **summarize_od_runs(runs, observed),
+                }
+            )
     report = pd.DataFrame(evaluation)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    fit_results.to_csv(OUTPUT_DIR / "od_calibration_grid.csv", index=False, float_format="%.6f")
-    report.to_csv(OUTPUT_DIR / "od_calibration_evaluation.csv", index=False, float_format="%.6f")
+    fit_results.to_csv(
+        OUTPUT_DIR / "od_calibration_grid.csv", index=False, float_format="%.6f"
+    )
+    report.to_csv(
+        OUTPUT_DIR / "od_calibration_evaluation.csv", index=False, float_format="%.6f"
+    )
     print(report.to_string(index=False))
 
 
 def compare_od_strategies():
-    evaluation_path = OUTPUT_DIR / "od_calibration_evaluation.csv"
-    if not evaluation_path.is_file():
-        raise FileNotFoundError("Uruchom najpierw kalibrację z opcją --od.")
-    evaluation = pd.read_csv(evaluation_path)
-    fit = evaluation.loc[
-        (evaluation["period"] == "2025-10") & (evaluation["scenario"] == "calibrated_od")
-    ].iloc[0]
-    agents, share = int(fit["agents"]), float(fit["od_share"])
-    allocation = allocate_od_trips(agents, share)
+    parameters_path = OUTPUT_DIR / "final_model_parameters.csv"
+    if not parameters_path.is_file():
+        raise FileNotFoundError("Uruchom najpierw calibration/src/final_pipeline.py.")
+    parameters = pd.read_csv(parameters_path).iloc[0]
+    configuration = (1000, float(parameters["od_share"]))
 
-    graph, candidates, fit_targets = load_confirmed_od_data()
-    _, validation_targets = load_data(month=11)
+    graph, sensors, fit_targets = load_calibration_inputs()
     groups, zone_by_node = load_od_groups(graph)
-    grid, baseline = od_grid_configurations(groups)
-    fit_allocations = [allocate_od_trips(n, weight) for n, weight in [*grid, baseline]]
-    validation_allocations = [allocation, allocate_od_trips(*baseline)]
-    periods = (
-        ("2025-10", fit_targets, FIT_SEEDS, fit_allocations),
-        ("2025-11", validation_targets, VALIDATION_SEEDS, validation_allocations),
-    )
-    strategies = ("shortest", "bike_preferred_osm")
     rows = []
-    for period, targets, seeds, allocations in periods:
-        pool_size = od_pool_size(groups, allocations)
-        runs = {strategy: [] for strategy in strategies}
-        for seed in seeds:
-            print(f"Porównanie strategii, okres={period}, seed={seed}", flush=True)
-            trip_groups = draw_od_group_trips(graph, groups, zone_by_node, pool_size, seed)
-            trips = trip_groups[0][:allocation[0]] + trip_groups[1][:allocation[1]]
-            for strategy in strategies:
-                crossings, _ = model.simulate(graph, trips, strategy)
-                counts = count_sensor_passages(crossings, candidates, require_match=False)
-                runs[strategy].append(counts)
-
-        for strategy, counts_by_seed in runs.items():
-            errors = [calculate_metrics(counts, targets)["MAE"] for counts in counts_by_seed]
-            rows.append({
-                "period": period,
-                "strategy": strategy,
-                "agents": agents,
-                "od_share": share,
-                "seeds": ",".join(map(str, seeds)),
-                **{f"observed_{sensor}": targets[sensor] for sensor in SENSORS},
-                **summarize_od_runs(counts_by_seed, targets),
-                "MAE_min": min(errors),
-                "MAE_max": max(errors),
-            })
+    for period, targets, seeds in (
+        ("2025-10", fit_targets, FIT_SEEDS),
+        ("2025-11", load_targets(month=11), VALIDATION_SEEDS),
+    ):
+        for strategy, preference in (
+            ("shortest", 1.0),
+            ("infrastructure_preferred", PREFERRED_STRATEGY_FACTOR),
+        ):
+            selected_runs = run_configurations(
+                graph,
+                sensors,
+                groups,
+                zone_by_node,
+                [configuration],
+                seeds,
+                strategy,
+                preference=preference,
+            )[0]
+            errors = [calculate_metrics(counts, targets)["MAE"] for counts in selected_runs]
+            rows.append(
+                {
+                    "period": period,
+                    "strategy": strategy,
+                    "preference": preference,
+                    "agents": configuration[0],
+                    "od_share": configuration[1],
+                    "seeds": ",".join(map(str, seeds)),
+                    **{f"observed_{sensor}": targets[sensor] for sensor in SENSORS},
+                    **summarize_od_runs(selected_runs, targets),
+                    "MAE_min": min(errors),
+                    "MAE_max": max(errors),
+                }
+            )
     report = pd.DataFrame(rows)
-    report.to_csv(OUTPUT_DIR / "od_strategy_comparison.csv", index=False, float_format="%.6f")
+    report.to_csv(
+        OUTPUT_DIR / "od_strategy_comparison.csv", index=False, float_format="%.6f"
+    )
     print(report.to_string(index=False))
 
 
 def main():
-    candidates, targets = load_data()
-    graph = model.load_network(model.GRAPH_PATH)
-
-    demand_results = []
-
-    print("KALIBRACJA LICZBY AGENTÓW")
-
-    for n in N_VALUES:
-        trips = model.draw_trips(
-            graph,
-            n,
-            seed=model.SEED
-        )
-
-        crossings, _ = model.simulate(
-            graph,
-            trips,
-            "shortest"
-        )
-
-        counts = count_sensor_passages(crossings, candidates)
-        metrics = calculate_metrics(counts, targets)
-
-        demand_results.append({
-            "agents": n,
-            **counts,
-            **metrics
-        })
-
-        print(
-            f"N={n}: "
-            f"Kotlarska={counts['Kotlarska']}, "
-            f"Grzegorzecka={counts['Grzegórzecka']}, "
-            f"MAE={metrics['MAE']:.2f}"
-        )
-
-    demand_df = pd.DataFrame(demand_results)
-    best_row = demand_df.sort_values(
-        ["MAE", "RMSE"]
-    ).iloc[0]
-
-    best_n = int(best_row["agents"])
-
-    trips = model.draw_trips(
-        graph,
-        best_n,
-        seed=model.SEED
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--compare-strategies",
+        action="store_true",
+        help="Porównaj dwie aktywne strategie na tych samych podróżach.",
     )
-
-    factor_results = []
-
-    print("\nKALIBRACJA PREFERENCJI INFRASTRUKTURY")
-
-    for factor in BIKE_FACTORS:
-        model.BIKE_PREFERENCE_FACTOR = factor
-
-        crossings, _ = model.simulate(
-            graph,
-            trips,
-            "bike_preferred"
-        )
-
-        counts = count_sensor_passages(crossings, candidates)
-        metrics = calculate_metrics(counts, targets)
-
-        factor_results.append({
-            "agents": best_n,
-            "bike_preference_factor": factor,
-            **counts,
-            **metrics
-        })
-
-        print(
-            f"beta={factor}: "
-            f"Kotlarska={counts['Kotlarska']}, "
-            f"Grzegorzecka={counts['Grzegórzecka']}, "
-            f"MAE={metrics['MAE']:.2f}"
-        )
-
-    factor_df = pd.DataFrame(factor_results)
-
-    best_factor = factor_df.sort_values(
-        ["MAE", "RMSE"]
-    ).iloc[0]
-
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    demand_df.to_csv(
-        OUTPUT_DIR / "demand_calibration.csv",
-        index=False
-    )
-
-    factor_df.to_csv(
-        OUTPUT_DIR / "preference_calibration.csv",
-        index=False
-    )
-
-    print("\nNAJLEPSZA LICZBA AGENTÓW:")
-    print(best_row.to_string())
-
-    print("\nNAJLEPSZY WSPÓŁCZYNNIK:")
-    print(best_factor.to_string())
-
-    print("\nZapisano wyniki w:", OUTPUT_DIR)
+    args = parser.parse_args()
+    if args.compare_strategies:
+        compare_od_strategies()
+    else:
+        calibrate_od()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--od", action="store_true", help="Kalibruj liczbę podróży oraz udział grupy OD.")
-    mode.add_argument("--compare-od", action="store_true", help="Porównaj trasy OSM na wspólnych podróżach OD.")
-    args = parser.parse_args()
-    if args.od:
-        calibrate_od()
-    elif args.compare_od:
-        compare_od_strategies()
-    else:
-        main()
+    main()

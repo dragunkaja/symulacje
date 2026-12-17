@@ -1,7 +1,6 @@
 
 from pathlib import Path
 from itertools import product
-import json
 import random
 import sys
 
@@ -9,87 +8,28 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
-from pyproj import Transformer
-from shapely.geometry import Point, shape
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 import model_alpha as model
+from sensors import load_sensor_map
 
-ZONES_PATH = ROOT / "data" / "Rejony_komunikacyjne.geojson"
-CANDIDATES_PATH = ROOT / "calibration" / "results" / "processed" / "sensor_edge_candidates_alpha.csv"
+SENSOR_MAP_PATH = ROOT / "configs" / "sensor_map.csv"
 OUTPUT_DIR = ROOT / "calibration" / "results" / "processed"
 
-MIN_NODES_PER_ZONE = 10
 SAMPLE_ROUTES_PER_PAIR = 500
 MIN_ROUTE_LENGTH = 300
 MAX_ROUTE_LENGTH = 2500
 SEED = 42
 
 SENSORS = ["Kotlarska", "Grzegórzecka"]
+SENSOR_LABELS = {"kotlarska": "Kotlarska", "grzegorzecka": "Grzegórzecka"}
 
 
-def load_zones(graph):
-    with ZONES_PATH.open(encoding="utf-8") as file:
-        data = json.load(file)
-
-    transformer = Transformer.from_crs(
-        "EPSG:4326",
-        "EPSG:2178",
-        always_xy=True
-    )
-
-    polygons = [
-        (
-            str(feature["properties"]["numer_rej"]),
-            shape(feature["geometry"])
-        )
-        for feature in data["features"]
-    ]
-
-    zones = {}
-
-    for node, attributes in graph.nodes(data=True):
-        x, y = transformer.transform(
-            float(attributes["x"]),
-            float(attributes["y"])
-        )
-
-        point = Point(x, y)
-
-        for zone_id, polygon in polygons:
-            if polygon.covers(point):
-                zones.setdefault(zone_id, []).append(node)
-                break
-
-    return {
-        zone_id: nodes
-        for zone_id, nodes in zones.items()
-        if len(nodes) >= MIN_NODES_PER_ZONE
-    }
-
-
-def load_sensor_edges():
-    candidates = pd.read_csv(
-        CANDIDATES_PATH,
-        dtype={"u": str, "v": str, "key": str}
-    )
-
-    candidates = candidates[
-        candidates["coord_source"] == "metadane_licznikow.csv"
-    ]
-
-    sensor_edges = {
-        sensor: set()
-        for sensor in SENSORS
-    }
-
-    for row in candidates.itertuples(index=False):
-        sensor_edges[row.sensor_name].add(
-            (str(row.u), str(row.v), str(row.key))
-        )
-
+def load_sensor_edges(graph):
+    sensor_edges = {sensor: set() for sensor in SENSORS}
+    for sensor in load_sensor_map(SENSOR_MAP_PATH, graph):
+        sensor_edges[SENSOR_LABELS[sensor.sensor_id]].add(sensor.edge)
     return sensor_edges
 
 
@@ -166,9 +106,9 @@ def analyze_pair(graph, origins, destinations, sensor_edges, rng):
 
 
 def main():
-    graph = model.load_network(model.GRAPH_PATH)
-    zones = load_zones(graph)
-    sensor_edges = load_sensor_edges()
+    graph = model.load_network(ROOT / model.GRAPH_PATH, bicycle_only=True)
+    zones = model.load_zones(graph)
+    sensor_edges = load_sensor_edges(graph)
 
     print("\nSTREFY OD:")
 

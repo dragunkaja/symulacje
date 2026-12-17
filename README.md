@@ -191,23 +191,21 @@ Każdy przetworzony zbiór powinien mieć metadane: źródło, data pobrania, li
 
 ### 7.1. Rodzaj modelu
 
-**Przestrzenny, sieciowy model agentowy (network-based Agent-Based Model, ABM) z dyskretnym krokiem czasowym.**
+**Przestrzenny, sieciowy model agentowy obsługiwany przez kolejkę zdarzeń dyskretnych (DES).**
 
 W wersji bazowej nie zakładamy pełnej mikrosymulacji fizycznych interakcji rowerzystów. Model odwzorowuje indywidualne podróże agentów po grafie i agreguje przepływy na odcinkach oraz w punktach licznikowych.
 
 ### 7.2. Wybór silnika
 
-**Rekomendacja bazowa: własny model ABM w Pythonie, oparty na Mesa (zarządzanie agentami i harmonogramem), NetworkX (graf i algorytmy tras) oraz OSMnx (pozyskanie i przygotowanie sieci).**
-
-Uzasadnienie:
-- głównym przedmiotem projektu są zachowania agentów, rozkład tras i wpływ infrastruktury, a nie szczegółowa dynamika pojazdów na pasach;
-- można jawnie zdefiniować i testować reguły wyboru tras;
-- model jest łatwy do połączenia z pandas/geopandas i danymi licznikowymi;
-- zespół może kontrolować założenia i walidację bez konieczności kalibracji dużej liczby parametrów mikrosymulacji.
+Aktywnym silnikiem jest własna kolejka zdarzeń w `src/simulator.py`. NetworkX
+wyznacza trasy, a zdarzenia opisują odjazd, wjazd na krawędź, przejazd przez
+licznik, zjazd z krawędzi i dotarcie do celu. Ten sam silnik jest używany w
+eksperymencie alfa, kalibracji i walidacji.
 
 **SUMO należy potraktować jako alternatywę / punkt odniesienia**, jeżeli zakres zostanie rozszerzony o interakcje na skrzyżowaniach, kolejki, sygnalizację i współdzielenie przestrzeni z samochodami. Dokumentacja SUMO wskazuje, że modelowanie rowerów jest nadal rozwijane i wykorzystuje dostosowane modele ruchu pojazdów; występują znane ograniczenia m.in. w odwzorowaniu ruchu dwukierunkowego na drogach rowerowych i specyfiki skrzyżowań. Nie należy zatem przyjmować SUMO bez testu reprezentatywnego scenariusza rowerowego.
 
-**SimPy nie jest rekomendowany jako główny silnik wersji bazowej.** Jest biblioteką DES, przydatną dla kolejek i zdarzeń zasobów, ale sam nie dostarcza modelu wyboru trasy ani modelu ruchu rowerowego. Można go dodać, jeśli eksperymenty będą wymagały jawnego modelowania kolejek i zdarzeń o różnych czasach trwania.
+SimPy i Mesa nie są zależnościami aktywnego modelu. Nie są potrzebne do obecnego
+zakresu bez interakcji i przepustowości krawędzi.
 
 ### 7.3. Agenci
 
@@ -409,10 +407,10 @@ Struktura jest docelowa. Katalogi i moduły należy tworzyć wtedy, gdy są potr
 - [x] **Etap 2 — spójny pipeline:** profile godzinowe, dane przetworzone, automatyczne kontrole i testy.
 - [x] **Etap 3 — popyt OD:** strefy, macierz przypisania, test identyfikowalności i parametr zagregowany.
 - [x] **Etap 4 — model bazowy:** agenci, sieć, generowanie podróży i przepływy.
-- [x] **Etap 5 — wybór trasy:** porównanie reguł i wybór wariantu najkrótszej trasy.
-- [x] **Etap 6 — walidacja:** rok 2025, metryki, błędy, 30 ziaren i analiza wrażliwości.
-- [x] **Etap 7 — scenariusze:** zamknięcie i poprawa odcinka.
-- [x] **Etap 8 — raport:** tabele, wykresy, ograniczenia i instrukcja reprodukcji.
+- [x] **Etap 5 — wybór trasy:** dwie aktywne reguły (`shortest` i `infrastructure_preferred`) działają na tych samych podróżach w DES.
+- [x] **Etap 6 — walidacja:** podział 2023–2024/2025, metryki, wiele ziaren i analiza wrażliwości na wspólnym DES.
+- [ ] **Etap 7 — scenariusze:** dotychczasowe wyniki są historyczne; scenariusze wymagają migracji do wspólnego DES.
+- [x] **Etap 8 — raport bazowy:** tabele, wykresy, ograniczenia i instrukcja reprodukcji bez niezweryfikowanych scenariuszy.
 
 ### Minimalne kryteria ukończenia projektu
 
@@ -451,8 +449,13 @@ Pipeline wykonuje kolejno:
 2. budowę sezonowego modelu popytu na danych z lat 2023–2024;
 3. kalibrację jednego zagregowanego udziału OD;
 4. walidację czasową na wszystkich miesiącach 2025 roku dla dni roboczych o 8:00;
-5. dwa hipotetyczne scenariusze infrastrukturalne;
-6. zapis tabel, wykresów i raportu `reports/final_report.md`.
+5. zapis tabel, wykresów i raportu `reports/final_report.md`.
+
+Kalibracja i walidacja korzystają z `src/simulator.py`, grafu wczytanego z
+`bicycle_only=True` i mapy `configs/sensor_map.csv`. Przejazd przez licznik jest
+rejestrowany w pozycji `fraction` na krawędzi, w oknie `[08:00,09:00)`. Popyt
+obejmuje dodatkową 15-minutową rozgrzewkę, a wszystkie rozpoczęte podróże są
+prowadzone do końca.
 
 Model popytu wykorzystuje średnią historyczną dla kombinacji miesiąc–typ dnia–godzina.
 Baseline pomija miesiąc. Bezwzględna prognoza popytu jest przeliczana na liczbę
@@ -472,11 +475,12 @@ kierunków; jest to jawne założenie modelu wymagające potwierdzenia w dokumen
 
 ## 15. Status
 
-Końcowy pipeline jest zaimplementowany i odtwarzalny. Obejmuje model sezonowego
-popytu, zagregowaną kalibrację OD, walidację na odłożonym roku 2025, analizę
-wrażliwości i dwa scenariusze infrastrukturalne. Projekt pozostaje modelem
-warunkowym: dwa liczniki nie pozwalają zidentyfikować pełnej macierzy OD ani
-przeprowadzić niezależnej walidacji przestrzennej.
+Bazowy pipeline jest zaimplementowany na jednym grafie, jednej mapie czujników i
+jednym silniku DES. Obejmuje model sezonowego popytu, zagregowaną kalibrację OD,
+walidację na odłożonym roku 2025 i analizę wrażliwości. Scenariusze zapisane w
+repozytorium pochodzą ze starszego silnika i nie są częścią aktualnego wyniku.
+Projekt pozostaje modelem warunkowym: dwa liczniki nie pozwalają zidentyfikować
+pełnej macierzy OD ani przeprowadzić niezależnej walidacji przestrzennej.
 
 ## 15. Literatura i dokumentacja
 
